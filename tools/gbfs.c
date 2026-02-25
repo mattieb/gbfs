@@ -38,6 +38,7 @@ Visit http://www.pineight.com/ for more information.
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
 
 char *basename (const char *fname);
 /* if your system's C library does not have basename(), then
@@ -53,7 +54,7 @@ static const char GBFS_magic[] = "PinEightGBFS\r\n\032\n";
 
 static const char help_text[] =
 "Creates a GBFS archive.\n"
-"usage: gbfs ARCHIVE [FILE...]\n";
+"usage: gbfs [-u] ARCHIVE [FILE...]\n";
 
 GBFS_FILE header;
 GBFS_ENTRY *entries;
@@ -112,16 +113,32 @@ int namecmp(const void *a, const void *b)
 int main(int argc, char **argv)
 {
   FILE *outfile;
-  unsigned int arg = 2;
+  unsigned int arg;
   unsigned int n_entries = 0;
+  int uflag = 0;
+  int c;
 
-  if(argc < 3)
+  while((c = getopt(argc, argv, "u")) != -1)
+  {
+    switch(c)
+    {
+      case 'u': uflag = 1; break;
+      default:
+        fputs(help_text, stderr);
+        return 1;
+    }
+  }
+
+  /* after getopt, optind points to the first non-option argument (ARCHIVE) */
+  if(argc - optind < 2)
   {
     fputs(help_text, stderr);
     return 1;
   }
 
-  entries = malloc(argc * sizeof(GBFS_ENTRY));
+  arg = optind + 1;
+
+  entries = malloc((argc - optind) * sizeof(GBFS_ENTRY));
   if(!entries)
   {
     perror("could not allocate memory for directory");
@@ -134,7 +151,7 @@ int main(int argc, char **argv)
 
   /* note that this creates some wasted space if n_entries turns out
      to be less than argc - 2 */
-  header.total_len = header.dir_off + (argc - 2) * sizeof(GBFS_ENTRY);
+  header.total_len = header.dir_off + (argc - optind - 1) * sizeof(GBFS_ENTRY);
 
   outfile = fopen("gbfs.$$$", "wb+");
   if(!outfile)
@@ -197,8 +214,9 @@ int main(int argc, char **argv)
   header.total_len = ftell(outfile);
   rewind(outfile);
 
-  /* sort directory by name */
-  qsort(entries, n_entries, sizeof(entries[0]), namecmp);
+  /* sort directory by name if -u is not set */
+  if (uflag == 0)
+    qsort(entries, n_entries, sizeof(entries[0]), namecmp);
 
   /* write header */
   fwrite(GBFS_magic, 16, 1, outfile);
@@ -223,11 +241,11 @@ int main(int argc, char **argv)
   free(entries);
   fclose(outfile);
 
-  remove(argv[1]);  /* some systems don't auto-remove the rename target */
-  if(rename("gbfs.$$$", argv[1]))
+  remove(argv[optind]);  /* some systems don't auto-remove the rename target */
+  if(rename("gbfs.$$$", argv[optind]))
   {
     fputs("could not rename gbfs.$$$ to ", stderr);
-    perror(argv[1]);
+    perror(argv[optind]);
     fputs("leaving finished archive in gbfs.$$$\n", stderr);
   }
 
